@@ -130,23 +130,35 @@ export function initStage(canvas, { stage, rig = null, reducedMotion = false, on
     const box = new THREE.Box3();
     const size = new THREE.Vector3();
     let foot = 0.3;
+    const heights = [];
     v.homes = v.cargo.map((item, i) => {
       item.userData.cargoIndex = i;
       box.setFromObject(item).getSize(size);
       foot = Math.max(foot, size.x, size.z);
+      heights.push(size.y);
       return { pos: item.position.clone(), ry: item.rotation.y };
     });
     // An item rests on whatever sits directly beneath it, so that goes in first.
     v.support = v.homes.map((a, i) => v.homes
       .map((b, j) => (j !== i && b.pos.y < a.pos.y - 0.04 && Math.abs(a.pos.x - b.pos.x) < 0.42 && Math.abs(a.pos.z - b.pos.z) < 0.42 ? j : -1))
       .filter((j) => j >= 0));
+    // A big load waits in stacks of three and goes aboard three at a time,
+    // so the pile stays near the vehicle and a truck is not forty taps.
+    v.batch = n > 16 ? 3 : 1;
+    const stacks = Math.ceil(n / v.batch);
     const gap = foot + 0.12;
-    const cols = clamp(Math.ceil(Math.sqrt(n * 1.3)), 2, 6);
-    const rows = Math.ceil(n / cols);
-    v.yard = v.homes.map((home, i) => ({
-      pos: new THREE.Vector3(v.rearX - 0.85 - Math.floor(i / cols) * gap, 0, ((i % cols) - (Math.min(cols, n) - 1) / 2) * gap + 0.35),
-      ry: home.ry + (((i * 37) % 7) - 3) * 0.07,
-    }));
+    const cols = clamp(Math.ceil(Math.sqrt(stacks * 1.3)), 2, 6);
+    const rows = Math.ceil(stacks / cols);
+    v.yard = v.homes.map((home, i) => {
+      const s = Math.floor(i / v.batch);
+      // The first to load sits on top, so a stack is taken from the top down.
+      let y = 0;
+      for (let j = i + 1; j < Math.min(n, (s + 1) * v.batch); j++) y += heights[j];
+      return {
+        pos: new THREE.Vector3(v.rearX - 0.85 - Math.floor(s / cols) * gap, y, ((s % cols) - (Math.min(cols, stacks) - 1) / 2) * gap + 0.35),
+        ry: home.ry + (((i * 37) % 7) - 3) * (v.batch > 1 ? 0.025 : 0.07),
+      };
+    });
     v.yardDepth = 0.85 + rows * gap;
     v.g = new Array(n).fill(1); // 0 on the ground, 1 riding
     v.gGoal = new Array(n).fill(1);
@@ -328,6 +340,7 @@ export function initStage(canvas, { stage, rig = null, reducedMotion = false, on
       done: game.done,
       loaded: v.gGoal.filter((g) => g === 1).length,
       total: v.cargo.length,
+      batch: v.batch,
       seconds: game.seconds,
     });
   }
@@ -351,6 +364,13 @@ export function initStage(canvas, { stage, rig = null, reducedMotion = false, on
     report();
   }
   const loadItem = (i) => loadItems([i]);
+  /** The next boxes in loading order: one for a small load, a stack's worth for a big one. */
+  function loadNext() {
+    const v = fleet[state.selected];
+    loadItems(v.gGoal.flatMap((g, i) => (g === 0 ? [i] : [])).slice(0, v.batch));
+  }
+  // In a stacked pile the box under the finger is not always free to move, so any tap takes the next ones.
+  const tapLoad = (i) => (fleet[state.selected].batch > 1 ? loadNext() : loadItem(i));
 
   function stopGame() {
     if (!game.on && !game.done) return;
@@ -370,6 +390,7 @@ export function initStage(canvas, { stage, rig = null, reducedMotion = false, on
   function updateGame(dt) {
     for (const v of all) {
       const playing = game.on && v.id === state.selected;
+      const lit = !playing || hover.index < 0 ? -1 : v.batch > 1 ? v.gGoal.indexOf(0) : hover.index;
       v.cargo.forEach((item, i) => {
         if (v.g[i] !== v.gGoal[i]) {
           if (v.wait[i] > 0) v.wait[i] -= dt;
@@ -378,7 +399,7 @@ export function initStage(canvas, { stage, rig = null, reducedMotion = false, on
         }
         poseCargo(v, i, v.g[i]);
         item.visible = true;
-        item.scale.setScalar(playing && i === hover.index && v.gGoal[i] === 0 ? 1.07 : 1);
+        item.scale.setScalar(i === lit && v.gGoal[i] === 0 ? 1.07 : 1);
       });
     }
     settle(anim, 'game', game.on ? 1 : 0, ease(dt, 4));
@@ -533,7 +554,7 @@ export function initStage(canvas, { stage, rig = null, reducedMotion = false, on
     onTap: (e) => {
       if (!game.on) return;
       const i = cargoAt(e.clientX, e.clientY);
-      if (i >= 0) loadItem(i);
+      if (i >= 0) tapLoad(i);
     },
     onHover: (e) => {
       hover.x = e.clientX;
@@ -544,8 +565,7 @@ export function initStage(canvas, { stage, rig = null, reducedMotion = false, on
   canvas.addEventListener('keydown', (e) => {
     if (!game.on || (e.key !== ' ' && e.key !== 'Enter')) return;
     e.preventDefault();
-    const next = fleet[state.selected].gGoal.indexOf(0);
-    if (next >= 0) loadItem(next);
+    loadNext();
   });
   if (rig) dragToTurn(rig, card, { size: () => [card.w, card.h], live: () => true });
 
@@ -599,7 +619,7 @@ export function initStage(canvas, { stage, rig = null, reducedMotion = false, on
     helper.group.rotation.y = -0.3;
 
     const reach = v.size.length + 1.5 * h;
-    const dist = (reach * 1.42 + v.size.height * 0.8 + 2.1) * clamp(1.55 / rigCam.aspect, 1, 1.7);
+    const dist = (reach * 1.2 + v.size.height * 0.7 + 1.5) * clamp(1.55 / rigCam.aspect, 1, 1.7);
     const pitch = clamp(0.2 + card.pitch, 0.03, 0.95);
     const tx = -0.7 * h;
     const ty = v.size.height * 0.42;
@@ -736,10 +756,7 @@ export function initStage(canvas, { stage, rig = null, reducedMotion = false, on
       report();
     },
     stopGame,
-    loadNext() {
-      const next = fleet[state.selected].gGoal.indexOf(0);
-      if (next >= 0) loadItem(next);
-    },
+    loadNext,
     loadAll() {
       loadItems(fleet[state.selected].cargo.map((_, i) => i), 0.07);
     },

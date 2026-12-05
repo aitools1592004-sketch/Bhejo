@@ -28,7 +28,7 @@ const state = {
   helper: false,
   night: document.documentElement.dataset.theme === 'dark',
   // The loading game in the showroom, as last reported by the scene.
-  game: { on: false, done: false, loaded: 0, total: 0, seconds: 0 },
+  game: { on: false, done: false, loaded: 0, total: 0, batch: 1, seconds: 0 },
   // Load slider position, 0 to 100. The vehicle follows it.
   pos: posForVehicle('mini'),
   km: 12,
@@ -151,8 +151,9 @@ function renderGame() {
   out('game-status').forEach((el) => {
     el.textContent = g.done
       ? `All aboard in ${g.seconds.toFixed(1)} seconds.`
-      : g.loaded ? 'Keep going.' : 'Tap a box to put it aboard.';
+      : g.loaded ? 'Keep going.' : g.batch > 1 ? `Tap the boxes. Each tap loads ${g.batch}.` : 'Tap a box to put it aboard.';
   });
+  out('game-next').forEach((el) => { el.textContent = g.batch > 1 ? `Load the next ${g.batch}` : 'Load the next box'; });
   out('game-count').forEach((el) => { el.textContent = `${g.loaded} of ${g.total}`; });
   $('[data-game-meter]').style.setProperty('--done', g.total ? g.loaded / g.total : 0);
   $('[data-game-next]').hidden = g.done;
@@ -285,11 +286,7 @@ for (const b of $$('[data-toggle]')) {
 $('[data-game-toggle]').addEventListener('click', () => {
   if (!scene) return;
   if (state.game.on) scene.stopGame();
-  else {
-    scene.startGame();
-    // Keyboard players load with Space, so the view takes focus as the game starts.
-    canvas.focus({ preventScroll: true });
-  }
+  else scene.startGame();
 });
 $('[data-game-next]').addEventListener('click', () => scene?.loadNext());
 $('[data-game-all]').addEventListener('click', () => scene?.loadAll());
