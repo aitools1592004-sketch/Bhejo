@@ -1,6 +1,6 @@
 import '@fontsource-variable/archivo/wdth.css';
 import './styles.css';
-import { VEHICLES, PAINTS, INCLUDED_KM, fare, loadAt, vehicleForLoad, posForVehicle } from './data.js';
+import { VEHICLES, PAINTS, INCLUDED_KM, fare, loadAt, fillFor, vehicleForLoad, posForVehicle } from './data.js';
 import { BRAND } from './brand.js';
 import { searchPlaces, reversePlace, roadRoute, directionsUrl, createMap } from './trip.js';
 
@@ -23,9 +23,11 @@ const state = {
   vehicle: 'mini',
   paint: 0,
   bay: false,
-  cargo: true,
   lights: false,
   helper: false,
+  night: document.documentElement.dataset.theme === 'dark',
+  // The loading game in the showroom, as last reported by the scene.
+  game: { on: false, done: false, loaded: 0, total: 0, seconds: 0 },
   // Load slider position, 0 to 100. The vehicle follows it.
   pos: posForVehicle('mini'),
   km: 12,
@@ -38,6 +40,7 @@ const state = {
 let scene = null;
 let map = null;
 let thumbs = {};
+let lightsTouched = false;
 
 const km1 = (n) => n.toLocaleString('en-IN', { maximumFractionDigits: 1 });
 const weight = (kg) => (kg < 1000 ? `${kg} kg` : `${(kg / 1000).toLocaleString('en-IN', { maximumFractionDigits: 2 })} tonnes`);
@@ -54,24 +57,16 @@ function renderVehicle() {
   for (const key of ['name', 'kind', 'line', 'payload', 'space']) out(key).forEach((el) => { el.textContent = v[key]; });
   out('from').forEach((el) => { el.textContent = rupees(v.base); });
   out('bay').forEach((el) => { el.textContent = state.bay ? v.bayClose : v.bayOpen; });
-  renderQuoteImage();
   renderFare();
 }
 
-function renderQuoteImage() {
-  const img = $('[data-quote-img]');
-  const src = thumbs[state.vehicle];
-  if (!src || img.dataset.shown === src) return;
-  const swapped = img.dataset.vehicle && img.dataset.vehicle !== state.vehicle;
-  img.dataset.shown = src;
-  img.dataset.vehicle = state.vehicle;
-  img.src = src;
-  img.alt = `${VEHICLES[state.vehicle].name} in Bhejo livery`;
-  // A new vehicle rolls in; a repaint of the same one just swaps.
-  if (swapped && !reducedMotion) img.animate(
-    [{ opacity: 0, transform: 'translateX(-28px)' }, { opacity: 1, transform: 'none' }],
-    { duration: 380, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' },
-  );
+// The fare card's 3D view: the vehicle fills up as the load slider rises, and the helper stands by when added.
+function renderCard(kg, helper) {
+  const v = VEHICLES[state.vehicle];
+  const fill = fillFor(state.vehicle, kg);
+  scene?.setCard({ fill, helper });
+  const full = fill > 0.9 ? 'full' : fill > 0.6 ? 'about three-quarters full' : fill > 0.35 ? 'about half full' : 'lightly loaded';
+  $('[data-rig]').setAttribute('aria-label', `${v.name}, ${full}${helper ? ', with a loading helper' : ''}. Drag, or use the left and right arrow keys, to turn it.`);
 }
 
 function renderFare() {
