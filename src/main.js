@@ -151,8 +151,9 @@ function renderGame() {
   out('game-status').forEach((el) => {
     el.textContent = g.done
       ? `All aboard in ${g.seconds.toFixed(1)} seconds.`
-      : g.loaded ? 'Keep going.' : 'Tap a box to put it aboard.';
+      : g.loaded ? 'Keep going.' : g.batch > 1 ? `Tap the boxes. Each tap loads ${g.batch}.` : 'Tap a box to put it aboard.';
   });
+  out('game-next').forEach((el) => { el.textContent = g.batch > 1 ? `Load the next ${g.batch}` : 'Load the next box'; });
   out('game-count').forEach((el) => { el.textContent = `${g.loaded} of ${g.total}`; });
   $('[data-game-meter]').style.setProperty('--done', g.total ? g.loaded / g.total : 0);
   $('[data-game-next]').hidden = g.done;

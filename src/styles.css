@@ -731,6 +731,11 @@ h3 {
     transform: translateY(calc((1 - var(--show)) * 40px));
   }
 
+  /* While loading, the paint row gives its space to the vehicle. */
+  .is-loading .paints {
+    display: none;
+  }
+
   .picker {
     margin-inline: 0;
     padding: 3px;

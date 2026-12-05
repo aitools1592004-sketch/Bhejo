@@ -140,13 +140,23 @@ export function initStage(canvas, { stage, rig = null, reducedMotion = false, on
     v.support = v.homes.map((a, i) => v.homes
       .map((b, j) => (j !== i && b.pos.y < a.pos.y - 0.04 && Math.abs(a.pos.x - b.pos.x) < 0.42 && Math.abs(a.pos.z - b.pos.z) < 0.42 ? j : -1))
       .filter((j) => j >= 0));
+    // A big load waits in stacks of three and goes aboard three at a time,
+    // so the pile stays near the vehicle and a truck is not forty taps.
+    v.batch = n > 16 ? 3 : 1;
+    const stacks = Math.ceil(n / v.batch);
     const gap = foot + 0.12;
-    const cols = clamp(Math.ceil(Math.sqrt(n * 1.3)), 2, 6);
-    const rows = Math.ceil(n / cols);
-    v.yard = v.homes.map((home, i) => ({
-      pos: new THREE.Vector3(v.rearX - 0.85 - Math.floor(i / cols) * gap, 0, ((i % cols) - (Math.min(cols, n) - 1) / 2) * gap + 0.35),
-      ry: home.ry + (((i * 37) % 7) - 3) * 0.07,
-    }));
+    const cols = clamp(Math.ceil(Math.sqrt(stacks * 1.3)), 2, 6);
+    const rows = Math.ceil(stacks / cols);
+    v.yard = v.homes.map((home, i) => {
+      const s = Math.floor(i / v.batch);
+      // The first to load sits on top, so a stack is taken from the top down.
+      let y = 0;
+      for (let j = i + 1; j < Math.min(n, (s + 1) * v.batch); j++) y += heights[j];
+      return {
+        pos: new THREE.Vector3(v.rearX - 0.85 - Math.floor(s / cols) * gap, y, ((s % cols) - (Math.min(cols, stacks) - 1) / 2) * gap + 0.35),
+        ry: home.ry + (((i * 37) % 7) - 3) * (v.batch > 1 ? 0.025 : 0.07),
+      };
+    });
     v.yardDepth = 0.85 + rows * gap;
     v.g = new Array(n).fill(1); // 0 on the ground, 1 riding
     v.gGoal = new Array(n).fill(1);
