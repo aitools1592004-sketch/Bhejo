@@ -105,8 +105,8 @@ export function buildTruck() {
     return [0.07 * (1 - (z / 0.97) ** 2) * 0.6, 0, z];
   });
   const visor = sweep(rrect(0.34, 0.016, 0.007, 2), visorPath, M.accent, { up: [0, 1, 0] });
-  visor.position.set(2.99, 2.19, 0);
-  visor.rotation.z = -0.4;
+  visor.position.set(2.86, 2.215, 0);
+  visor.rotation.z = -0.22;
   g.add(visor);
   for (const z of [-0.6, -0.3, 0, 0.3, 0.6]) {
     const p = cab.topAt(2.7, z);
@@ -239,7 +239,7 @@ export function buildTruck() {
   for (let x = X0 + 0.3; x < X1 - 0.2; x += 0.5) g.add(box(0.05, 0.08, BW - 0.06, M.chassis, x, FLOOR - 0.09, 0, 0.01));
   g.add(box(LEN, 0.05, BW, M.paint, CX, TOP - 0.025, 0, 0.02)); // roof
   for (let x = X0 + 0.4; x < X1 - 0.2; x += 0.5) g.add(box(0.05, 0.03, BW - 0.04, M.paint, x, TOP + 0.01, 0, 0.012)); // roof ribs
-  g.add(box(0.04, H, BW, M.ply, X1 - 0.06, FLOOR + H / 2, 0)); // front lining
+  g.add(box(0.04, H, BW, M.ply, X1 - 0.11, FLOOR + H / 2, 0)); // front lining
   const wall = corrugated({ length: BW - 0.2, height: H - 0.12, pitch: 0.11, depth: 0.014, mat: M.paint });
   wall.rotation.y = Math.PI / 2;
   wall.position.set(X1 - 0.04, FLOOR + 0.06, 0);
