@@ -1,262 +1,233 @@
-import '@fontsource-variable/sora';
-import '@fontsource-variable/inter';
+import '@fontsource-variable/archivo/wdth.css';
 import './styles.css';
-import { FLEET, PERIODS, KPI, BUCKETS, STRIP } from './data.js';
+import { VEHICLES, PAINTS, INCLUDED_KM, fare } from './data.js';
 
-const $ = (sel) => document.querySelector(sel);
-const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const fmt = new Intl.NumberFormat('en-US');
-const rupees = (n) => `₹${fmt.format(Math.round(n / 10) * 10)}`;
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const out = (name) => $$(`[data-out="${name}"]`);
+const rupees = (n) => `₹${n.toLocaleString('en-IN')}`;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const smoothstep = (a, b, x) => {
+  const t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
 
+const params = new URLSearchParams(location.search);
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const stageEl = $('.stage');
+const canvas = $('#scene');
+
+const state = { vehicle: 'mini', paint: 0, bay: false, cargo: true, lights: false, km: 12, helper: false };
 let scene = null;
 
-/* ---------- 3D scene ---------- */
+/* ---------- Rendering ---------- */
+
+function renderVehicle() {
+  const v = VEHICLES[state.vehicle];
+  for (const b of $$('[data-vehicle]')) {
+    const on = b.dataset.vehicle === state.vehicle;
+    b.setAttribute('aria-checked', on);
+    b.tabIndex = on ? 0 : -1;
+  }
+  for (const key of ['name', 'kind', 'line', 'payload', 'space']) out(key).forEach((el) => { el.textContent = v[key]; });
+  out('from').forEach((el) => { el.textContent = rupees(v.base); });
+  out('bay').forEach((el) => { el.textContent = state.bay ? v.bayClose : v.bayOpen; });
+  renderFare();
+}
+
+function renderFare() {
+  const v = VEHICLES[state.vehicle];
+  const helperAllowed = v.helper > 0;
+  const helper = state.helper && helperAllowed;
+  const f = fare(state.vehicle, state.km, helper);
+  const extraKm = Math.max(0, state.km - INCLUDED_KM);
+
+  out('km').forEach((el) => { el.textContent = `${state.km} km`; });
+  out('total').forEach((el) => { el.textContent = rupees(f.total); });
+  out('base-label').forEach((el) => { el.textContent = `Base fare, first ${INCLUDED_KM} km`; });
+  out('base').forEach((el) => { el.textContent = rupees(f.base); });
+  out('dist-label').forEach((el) => { el.textContent = `${extraKm} km at ${rupees(v.perKm)} per km`; });
+  out('dist').forEach((el) => { el.textContent = rupees(f.distance); });
+  out('help').forEach((el) => { el.textContent = rupees(f.help); });
+  out('helper').forEach((el) => {
+    el.textContent = helperAllowed ? `${rupees(v.helper)} for loading and unloading` : 'Not needed for a bike';
+  });
+  $('[data-row="help"]').hidden = !helper;
+
+  const sw = $('[data-helper]');
+  sw.disabled = !helperAllowed;
+  sw.setAttribute('aria-checked', helper);
+
+  const range = $('[data-km]');
+  range.style.setProperty('--pct', `${((state.km - range.min) / (range.max - range.min)) * 100}%`);
+
+  const subject = `Booking: ${v.name}, ${state.km} km`;
+  const body = `Vehicle: ${v.name}\nDistance: ${state.km} km\nLoading helper: ${helper ? 'Yes' : 'No'}\nEstimated fare: ${rupees(f.total)}\n\nPickup:\nDrop:\nWhen:`;
+  $('[data-book]').href = `mailto:hello@bhejo.in?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+function renderToggles() {
+  for (const b of $$('[data-toggle]')) b.setAttribute('aria-pressed', state[b.dataset.toggle]);
+  out('bay').forEach((el) => { el.textContent = state.bay ? VEHICLES[state.vehicle].bayClose : VEHICLES[state.vehicle].bayOpen; });
+}
+
+function renderPaint() {
+  $$('[data-paints] button').forEach((b, i) => {
+    b.setAttribute('aria-checked', i === state.paint);
+    b.tabIndex = i === state.paint ? 0 : -1;
+  });
+  out('paint').forEach((el) => { el.textContent = PAINTS[state.paint].name; });
+}
+
+/* ---------- Controls ---------- */
+
+function selectVehicle(id) {
+  state.vehicle = id;
+  scene?.select(id);
+  renderVehicle();
+}
+
+function selectPaint(i) {
+  state.paint = i;
+  scene?.setPaint(PAINTS[i].paint, PAINTS[i].ink);
+  renderPaint();
+}
+
+// Arrow keys move through a radio group, as they do in a native one.
+function rovingRadios(group, onPick) {
+  group.addEventListener('keydown', (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    const items = $$('[role="radio"]', group);
+    const next = items[(items.indexOf(document.activeElement) + step + items.length) % items.length];
+    e.preventDefault();
+    next.focus();
+    onPick(next);
+  });
+}
+
+for (const group of $$('[data-vehicle-group]')) {
+  group.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-vehicle]');
+    if (b) selectVehicle(b.dataset.vehicle);
+  });
+  rovingRadios(group, (b) => selectVehicle(b.dataset.vehicle));
+}
+
+const paintRow = $('[data-paints]');
+PAINTS.forEach((p, i) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.setAttribute('role', 'radio');
+  b.setAttribute('aria-label', p.name);
+  b.style.setProperty('--swatch', p.paint);
+  b.addEventListener('click', () => selectPaint(i));
+  paintRow.append(b);
+});
+rovingRadios(paintRow, (b) => selectPaint($$('button', paintRow).indexOf(b)));
+
+for (const b of $$('[data-toggle]')) {
+  b.addEventListener('click', () => {
+    const key = b.dataset.toggle;
+    state[key] = !state[key];
+    if (key === 'bay') scene?.setBay(state.bay);
+    if (key === 'cargo') scene?.setCargo(state.cargo);
+    if (key === 'lights') scene?.setLights(state.lights);
+    renderToggles();
+  });
+}
+
+$('[data-km]').addEventListener('input', (e) => {
+  state.km = Number(e.target.value);
+  renderFare();
+});
+
+$('[data-helper]').addEventListener('click', () => {
+  state.helper = !state.helper;
+  renderFare();
+});
+
+/* ---------- Scroll: hero fades out, showroom controls fade in ---------- */
+
+const hero = $('[data-hero]');
+const showroom = $('[data-showroom]');
+const nav = $('[data-nav]');
+let ticking = false;
+
+function travel() {
+  return stageEl.offsetHeight - window.innerHeight;
+}
+
+function onScroll() {
+  ticking = false;
+  const t = travel();
+  const p = t > 0 ? clamp(-stageEl.getBoundingClientRect().top / t, 0, 1) : 1;
+  const heroO = reducedMotion ? Number(p < 0.3) : 1 - smoothstep(0.03, 0.24, p);
+  const showO = reducedMotion ? Number(p > 0.5) : smoothstep(0.5, 0.68, p);
+  stageEl.style.setProperty('--hero', heroO.toFixed(3));
+  stageEl.style.setProperty('--show', showO.toFixed(3));
+  hero.inert = heroO < 0.5;
+  showroom.inert = showO < 0.5;
+  nav.classList.toggle('is-scrolled', window.scrollY > 8);
+}
+
+function requestScroll() {
+  if (ticking) return;
+  ticking = true;
+  requestAnimationFrame(onScroll);
+}
+
+function goToFleet(e) {
+  e.preventDefault();
+  window.scrollTo({ top: stageEl.offsetTop + travel() * 0.82, behavior: reducedMotion ? 'auto' : 'smooth' });
+  history.replaceState(null, '', '#fleet');
+}
+
+/* ---------- Boot ---------- */
+
+async function fontsReady() {
+  // The 3D liveries are drawn with the brand typeface, so it has to be loaded first.
+  const load = document.fonts.load('800 expanded 64px "Archivo Variable"');
+  await Promise.race([load, new Promise((r) => setTimeout(r, 2500))]);
+}
 
 async function startScene() {
-  const canvas = $('#scene');
-  const loader = $('#loader');
-  const done = () => loader.classList.add('is-hidden');
-  canvas.addEventListener('scene-ready', done, { once: true });
   try {
-    // The liveries are drawn to canvas textures, so the brand font has to be ready first.
-    await Promise.race([
-      document.fonts.load('800 64px "Sora Variable"'),
-      new Promise((r) => setTimeout(r, 1500)),
-    ]);
-    const { initScene } = await import('./scene/index.js');
-    scene = initScene(canvas, { reducedMotion });
-    scene.selectVehicle(activeVehicle);
+    await fontsReady();
+    const { initStage } = await import('./scene/index.js');
+    scene = initStage(canvas, {
+      stage: stageEl,
+      reducedMotion,
+      onThumbnails(thumbs) {
+        for (const img of $$('[data-thumb]')) img.src = thumbs[img.dataset.thumb];
+      },
+    });
+    // Apply anything the visitor changed while the scene was loading.
+    if (state.vehicle !== scene.selected) scene.select(state.vehicle);
+    scene.setPaint(PAINTS[state.paint].paint, PAINTS[state.paint].ink);
+    scene.setBay(state.bay);
+    scene.setCargo(state.cargo);
+    scene.setLights(state.lights);
+    stageEl.addEventListener('stage-grab', () => stageEl.classList.add('has-grabbed'), { once: true });
+    canvas.addEventListener('scene-ready', () => stageEl.classList.add('is-ready'), { once: true });
   } catch (err) {
-    console.warn('3D scene unavailable, showing the static background instead.', err);
-    document.body.classList.add('no-webgl');
-    done();
+    console.error(err);
+    document.documentElement.classList.add('no-webgl');
   }
 }
 
-/* ---------- Navigation ---------- */
-
-const nav = $('#nav');
-const onScroll = () => nav.classList.toggle('is-stuck', window.scrollY > 24);
-window.addEventListener('scroll', onScroll, { passive: true });
-onScroll();
-
-const revealer = new IntersectionObserver(
-  (entries) => {
-    for (const e of entries) {
-      if (!e.isIntersecting) continue;
-      e.target.classList.add('is-in');
-      revealer.unobserve(e.target);
-    }
-  },
-  { threshold: 0.15 },
-);
-document.querySelectorAll('.reveal').forEach((el, i) => {
-  el.style.setProperty('--delay', `${(i % 4) * 70}ms`);
-  revealer.observe(el);
-});
-
-/* ---------- Fleet ---------- */
-
-let activeVehicle = 'truck';
-const tabs = $('#fleet-tabs');
-
-function renderVehicle(id) {
-  const v = FLEET.find((f) => f.id === id);
-  activeVehicle = id;
-  $('#fleet-class').textContent = v.klass;
-  $('#fleet-name').textContent = v.name;
-  $('#fleet-price').textContent = rupees(v.base);
-  $('#fleet-blurb').textContent = v.blurb;
-  $('#fleet-payload').textContent = v.payload;
-  $('#fleet-volume').textContent = v.volume;
-  $('#fleet-range').textContent = v.range;
-  $('#fleet-best').textContent = v.bestFor;
-  tabs.querySelectorAll('button').forEach((b) => {
-    const on = b.dataset.id === id;
-    b.setAttribute('aria-selected', on);
-    b.tabIndex = on ? 0 : -1;
-  });
-  const panel = $('#fleet-panel');
-  panel.classList.remove('is-swapping');
-  void panel.offsetWidth;
-  panel.classList.add('is-swapping');
-  scene?.selectVehicle(id);
+if (params.has('sheet')) {
+  document.documentElement.classList.add('is-sheet');
+  await fontsReady();
+  const { initSheet } = await import('./scene/sheet.js');
+  initSheet(canvas, params);
+} else {
+  renderVehicle();
+  renderToggles();
+  renderPaint();
+  for (const el of $$('[data-goto="fleet"]')) el.addEventListener('click', goToFleet);
+  window.addEventListener('scroll', requestScroll, { passive: true });
+  window.addEventListener('resize', requestScroll);
+  onScroll();
+  startScene();
 }
-
-for (const v of FLEET) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.role = 'tab';
-  b.dataset.id = v.id;
-  b.innerHTML = `<strong>${v.name}</strong><span>${v.payload}</span>`;
-  b.addEventListener('click', () => renderVehicle(v.id));
-  tabs.append(b);
-}
-tabs.addEventListener('keydown', (e) => {
-  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-  const i = FLEET.findIndex((f) => f.id === activeVehicle);
-  const next = FLEET[(i + (e.key === 'ArrowRight' ? 1 : -1) + FLEET.length) % FLEET.length];
-  renderVehicle(next.id);
-  tabs.querySelector(`[data-id="${next.id}"]`).focus();
-});
-renderVehicle(activeVehicle);
-
-/* ---------- KPIs ---------- */
-
-const shown = { deliveries: 0, onTime: 0, avgMin: 0, utilisation: 0 };
-let period = 'year';
-let liveTimer = null;
-let kpiVisible = false;
-
-function tween(key, to, render, ms = 1100) {
-  const from = shown[key];
-  if (reducedMotion || !kpiVisible) {
-    shown[key] = to;
-    render(to);
-    return;
-  }
-  const start = performance.now();
-  const step = (now) => {
-    const t = Math.min(1, (now - start) / ms);
-    const v = from + (to - from) * (1 - (1 - t) ** 3);
-    shown[key] = v;
-    render(v);
-    if (t < 1 && shown[key] === v) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-}
-
-function delta(el, value, { unit = '%', goodWhenNegative = false } = {}) {
-  const good = goodWhenNegative ? value < 0 : value > 0;
-  const sign = value > 0 ? '+' : '−';
-  el.textContent = `${sign}${Math.abs(value)}${unit} vs previous`;
-  el.classList.toggle('chip--good', good);
-  el.classList.toggle('chip--bad', !good);
-}
-
-function sparkline(values) {
-  const W = 300;
-  const H = 80;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const pts = values.map((v, i) => [
-    (i / (values.length - 1)) * W,
-    H - 8 - ((v - min) / (max - min || 1)) * (H - 20),
-  ]);
-  const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
-  $('#kpi-spark .spark__line').setAttribute('d', line);
-  $('#kpi-spark .spark__area').setAttribute('d', `${line} L${W} ${H} L0 ${H} Z`);
-}
-
-const RING = 2 * Math.PI * 50;
-
-function renderKpis() {
-  const d = KPI[period];
-  tween('deliveries', d.deliveries, (v) => { $('#kpi-deliveries').textContent = fmt.format(Math.round(v)); });
-  tween('onTime', d.onTime, (v) => {
-    $('#kpi-ontime').textContent = v.toFixed(1);
-    $('#kpi-ring').style.strokeDashoffset = RING * (1 - v / 100);
-  });
-  tween('avgMin', d.avgMin, (v) => { $('#kpi-time').textContent = Math.round(v); });
-  tween('utilisation', d.utilisation, (v) => { $('#kpi-util').textContent = Math.round(v); });
-
-  delta($('#kpi-deliveries-delta'), d.deliveriesDelta);
-  delta($('#kpi-ontime-delta'), d.onTimeDelta, { unit: ' pts' });
-  delta($('#kpi-time-delta'), d.avgDelta, { unit: ' min', goodWhenNegative: true });
-  delta($('#kpi-util-delta'), d.utilDelta, { unit: ' pts' });
-  $('#kpi-deliveries-foot').innerHTML = d.live
-    ? `<span class="dot dot--live"></span>Counting live. ${d.trendLabel}.`
-    : `${d.trendLabel}.`;
-  sparkline(d.trend);
-
-  const peak = Math.max(...d.buckets);
-  $('#kpi-buckets').innerHTML = d.buckets
-    .map((b, i) => `
-      <div class="bar">
-        <span class="bar__label">${BUCKETS[i]}</span>
-        <span class="bar__track"><i style="--w:${(b / peak) * 100}%"></i></span>
-        <span class="bar__value">${b}%</span>
-      </div>`)
-    .join('');
-  $('#kpi-classes').innerHTML = FLEET
-    .map((v) => `
-      <div class="meter">
-        <span class="meter__label">${v.name}</span>
-        <span class="meter__track"><i style="--w:${d.byClass[v.id]}%"></i></span>
-        <span class="meter__value">${d.byClass[v.id]}%</span>
-      </div>`)
-    .join('');
-
-  clearInterval(liveTimer);
-  if (d.live && !reducedMotion) {
-    liveTimer = setInterval(() => {
-      if (!kpiVisible || document.hidden) return;
-      shown.deliveries += 1 + Math.floor(Math.random() * 3);
-      $('#kpi-deliveries').textContent = fmt.format(Math.round(shown.deliveries));
-    }, 2200);
-  }
-}
-
-const periodEl = $('#period');
-for (const p of PERIODS) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.textContent = p.label;
-  b.dataset.id = p.id;
-  b.setAttribute('aria-pressed', p.id === period);
-  b.addEventListener('click', () => {
-    period = p.id;
-    periodEl.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x.dataset.id === period));
-    renderKpis();
-  });
-  periodEl.append(b);
-}
-
-$('#kpi-strip').innerHTML = STRIP.map((s) => `<li><strong>${s.value}</strong><span>${s.label}</span></li>`).join('');
-$('#kpi-ring').style.strokeDasharray = RING;
-$('#kpi-ring').style.strokeDashoffset = RING;
-renderKpis();
-
-// Hold the counters at zero until the dashboard scrolls into view, then run them once.
-new IntersectionObserver((entries, obs) => {
-  if (!entries.some((e) => e.isIntersecting)) return;
-  kpiVisible = true;
-  Object.keys(shown).forEach((k) => { shown[k] = 0; });
-  renderKpis();
-  obs.disconnect();
-}, { threshold: 0.2 }).observe($('.kpi-grid'));
-
-/* ---------- Fare estimate ---------- */
-
-let quoteVehicle = 'van';
-const distance = $('#quote-distance');
-const quoteChips = $('#quote-vehicles');
-
-function renderQuote() {
-  const v = FLEET.find((f) => f.id === quoteVehicle);
-  const km = Number(distance.value);
-  $('#quote-distance-out').textContent = `${km} km`;
-  $('#quote-fare').textContent = rupees(v.base + v.perKm * km);
-  $('#quote-eta').textContent = `${v.eta} min`;
-  distance.style.setProperty('--fill', `${((km - distance.min) / (distance.max - distance.min)) * 100}%`);
-  quoteChips.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.id === quoteVehicle));
-  $('#quote-note').textContent = '';
-}
-
-for (const v of FLEET) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.dataset.id = v.id;
-  b.innerHTML = `${v.name}<small>${v.payload}</small>`;
-  b.addEventListener('click', () => { quoteVehicle = v.id; renderQuote(); });
-  quoteChips.append(b);
-}
-distance.addEventListener('input', renderQuote);
-$('#quote-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  $('#quote-note').textContent = 'This is a concept site, so bookings are not connected yet. Your estimate is shown above.';
-});
-renderQuote();
-
-$('#year').textContent = new Date().getFullYear();
-startScene();
