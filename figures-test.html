@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root { --accent: #d9360f; }
+  body { margin: 0; font: 14px sans-serif; }
+  .row { display: flex; gap: 24px; padding: 24px; }
+  .light { background: #ecedef; color: #111214; }
+  .dark { background: #0e0f11; color: #f3f3f0; }
+  .row > div { width: 220px; }
+</style>
+<div class="row light"><div data-figure="say"></div><div data-figure="driver"></div><div data-figure="follow"></div></div>
+<div class="row dark"><div data-figure="say"></div><div data-figure="driver"></div><div data-figure="follow"></div></div>
+<script type="module">
+  import { mountFigures } from "/src/figures.js";
+  mountFigures();
+  window.mounted = true;
+</script>
