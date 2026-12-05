@@ -420,11 +420,11 @@ export function ribbedPanel(length, height, mat = M.paint, { thick = 0.022 } = {
   const nv = Math.max(3, Math.round(length / 0.34));
   for (let i = 1; i < nv; i++) {
     const px = -length / 2 + (length * i) / nv;
-    g.add(mesh(new THREE.BoxGeometry(0.05, height - 0.1, thick + 0.016), mat, px, height / 2 - 0.005, 0));
-    g.add(mesh(new THREE.BoxGeometry(0.02, height - 0.12, thick + 0.026), mat, px, height / 2 - 0.005, 0));
+    g.add(mesh(new THREE.BoxGeometry(0.06, height - 0.1, thick + 0.026), mat, px, height / 2 - 0.005, 0));
+    g.add(mesh(new THREE.BoxGeometry(0.024, height - 0.13, thick + 0.046), mat, px, height / 2 - 0.005, 0));
   }
   for (const y of [0.34, 0.56, 0.78]) {
-    g.add(mesh(new THREE.BoxGeometry(length - 0.06, 0.016, thick + 0.012), mat, 0, y * height, 0));
+    g.add(mesh(new THREE.BoxGeometry(length - 0.06, 0.022, thick + 0.024), mat, 0, y * height, 0));
   }
   return g;
 }
